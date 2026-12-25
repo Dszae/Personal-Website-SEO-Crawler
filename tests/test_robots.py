@@ -1,3 +1,5 @@
+import requests
+
 from crawler.robots import load_robots
 
 
@@ -31,3 +33,19 @@ def test_an_error_page_is_not_read_as_robots_rules(monkeypatch):
     assert parser.can_fetch("test-bot", "https://example.com/any/page")
     assert text == ""
     assert error == "robots.txt returned HTTP 404"
+
+
+def test_a_server_error_blocks_the_crawl(monkeypatch):
+    _serve(monkeypatch, 503, "")
+    parser, _, error = load_robots("https://example.com/", "test-bot", 1)
+    assert not parser.can_fetch("test-bot", "https://example.com/")
+    assert error == "robots.txt returned HTTP 503"
+
+
+def test_a_network_error_blocks_the_crawl(monkeypatch):
+    def fail(*args, **kwargs):
+        raise requests.ConnectionError("refused")
+    monkeypatch.setattr("crawler.robots.requests.get", fail)
+    parser, _, error = load_robots("https://example.com/", "test-bot", 1)
+    assert not parser.can_fetch("test-bot", "https://example.com/")
+    assert "refused" in error

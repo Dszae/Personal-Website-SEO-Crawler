@@ -14,8 +14,11 @@ def load_robots(root_url: str, user_agent: str, timeout: float) -> tuple[RobotFi
         parser = RobotFileParser()
         parser.set_url(robots_url)
         parser.parse(text.splitlines())
+        # RFC 9309 2.3.1.4: a server error means assume complete disallow.
+        parser.disallow_all = response.status_code >= 500
         return parser, text, "" if response.ok else f"robots.txt returned HTTP {response.status_code}"
     except requests.RequestException as exc:
         parser = RobotFileParser()
         parser.parse([])
+        parser.disallow_all = True
         return parser, "", f"robots.txt unavailable: {exc}"
