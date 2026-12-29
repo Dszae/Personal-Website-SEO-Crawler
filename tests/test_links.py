@@ -64,3 +64,10 @@ def test_relative_urls_resolve_against_the_base_element():
     # A base that is not HTTP(S) is ignored, as browsers ignore it.
     data = parse_html(b'<base href="javascript:void(0)"><a href="/about">About</a>', 'https://example.com/', 'example.com')
     assert data['internal_links'][0]['url'] == 'https://example.com/about'
+
+def test_a_malformed_url_does_not_lose_the_page():
+    html = b'<base href="http://["><title>Home</title><a href="http://[">Bad</a><a href="/ok#top">Good</a><img src="http://[">'
+    data = parse_html(html, 'https://example.com/', 'example.com')
+    assert data['title'] == 'Home'
+    assert [link['url'] for link in data['internal_links']] == ['https://example.com/ok']
+    assert data['images'][0]['url'] == ''
