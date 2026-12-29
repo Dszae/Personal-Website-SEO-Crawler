@@ -1,0 +1,21 @@
+from analyzers.audit import audit
+from crawler.models import CrawlResult, PageRecord
+
+
+def _page(path="/", **fields):
+    return PageRecord(**{"url": f"https://example.com{path}", "fetched": True, "title": f"Example page {path}", "h1": [path], "word_count": 200, **fields})
+
+
+def _titles(*pages):
+    return [f.title for f in audit(CrawlResult("https://example.com/", "", pages=list(pages)), {"allowed_domains": ["example.com"], "brand_name": "Example"})]
+
+
+def _jsonld(data):
+    return [{"raw": "", "valid": True, "data": data}]
+
+
+def test_jsonld_graph_nodes_are_checked():
+    graph = {"@context": "https://schema.org", "@graph": [{"@type": "WebSite"}, {"@type": "Person"}]}
+    titles = _titles(_page(structured_data=_jsonld(graph)))
+    assert "JSON-LD is missing context or type" not in titles
+    assert "Person JSON-LD is missing a name" in titles

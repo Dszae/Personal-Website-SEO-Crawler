@@ -47,6 +47,16 @@ def _http_date(value: str) -> datetime | None:
     # "-0000" parses as naive; HTTP dates are always UTC (RFC 9110).
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
+def _jsonld_nodes(data) -> list:
+    """The objects in a block, with @graph members inheriting the outer @context."""
+    nodes = []
+    for item in data if isinstance(data, list) else [data]:
+        if isinstance(item, dict) and isinstance(item.get("@graph"), list):
+            nodes.extend({"@context": item.get("@context"), **node} if isinstance(node, dict) else node for node in item["@graph"])
+        else:
+            nodes.append(item)
+    return nodes
+
 def audit(result: CrawlResult, settings: dict) -> list[Finding]:
     findings = []
     home_url = _home_url(result.target_url)
@@ -87,9 +97,7 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
             if not block.get("valid", True):
                 findings.append(_finding("invalid-jsonld", "Invalid JSON-LD", "Medium", "Structured Data", page, block.get("error", "JSON-LD could not be parsed."), "Malformed JSON-LD cannot be interpreted by crawlers or structured-data tools.", "Fix the JSON syntax and validate the block with a dedicated structured-data validator."))
                 continue
-            data = block.get("data")
-            objects = data if isinstance(data, list) else [data]
-            for item in objects:
+            for item in _jsonld_nodes(block.get("data")):
                 if not isinstance(item, dict):
                     findings.append(_finding("jsonld-shape", "Unsupported JSON-LD shape", "Low", "Structured Data", page, "A JSON-LD block did not contain an object.", "Structured-data consumers generally expect typed objects.", "Use a typed JSON-LD object or remove the unused block.", "Medium", False))
                     continue
