@@ -8,6 +8,7 @@ def normalize_url(url: str, base: str | None = None, strip_query: bool = False) 
     if parts.scheme.lower() not in ALLOWED_SCHEMES or not parts.netloc:
         raise ValueError("Only absolute HTTP(S) URLs are allowed")
     host = (parts.hostname or "").lower().rstrip(".")
+    if ":" in host: host = f"[{host}]"
     port = parts.port
     if (parts.scheme.lower() == "http" and port == 80) or (parts.scheme.lower() == "https" and port == 443):
         port = None

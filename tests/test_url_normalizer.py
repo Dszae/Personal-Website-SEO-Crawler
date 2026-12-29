@@ -6,3 +6,6 @@ def test_normalize_url_removes_fragment_and_trailing_slash():
 
 def test_rejects_non_http():
     with pytest.raises(ValueError): normalize_url("file:///tmp/x")
+
+def test_ipv6_hosts_keep_their_brackets():
+    assert normalize_url("http://[2001:DB8::1]:8080/a") == "http://[2001:db8::1]:8080/a"
