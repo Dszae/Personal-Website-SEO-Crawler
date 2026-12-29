@@ -53,3 +53,16 @@ def test_the_settings_page_does_not_show_the_api_key(tmp_path, monkeypatch):
     at.sidebar.radio[0].set_value("Settings").run()
     assert not at.exception
     assert at.json and "not-a-real-key" not in at.json[0].value
+
+
+def test_crawl_errors_are_shown(tmp_path, monkeypatch):
+    class Engine:
+        def __init__(self, settings): pass
+        def crawl(self): return CrawlResult("https://example.com/", "start", errors=["robots.txt returned HTTP 503"])
+    monkeypatch.setattr("crawler.engine.CrawlEngine", Engine)
+    at = _app_with_scan(tmp_path, monkeypatch, CrawlResult("https://example.com/", "start"))
+    at.run()
+    at.sidebar.radio[0].set_value("Start Crawl").run()
+    at.button[0].click().run()
+    assert not at.exception
+    assert any("HTTP 503" in block.value for block in at.code)

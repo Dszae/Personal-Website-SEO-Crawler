@@ -52,6 +52,7 @@ if section == "Start Crawl":
             with st.spinner("Crawling public pages and analyzing evidence..."):
                 result = CrawlEngine(run_settings).crawl(); result.findings = audit(result, run_settings); scan_id = db.save_scan(result)
             st.session_state.result = result; st.session_state.scan_id = scan_id; st.success(f"Scan {scan_id} completed with {len(result.pages)} page records and {len(result.findings)} findings.")
+            if result.errors: st.warning("Problems during the crawl:"); st.code("\n".join(result.errors), language=None)
 
 result = current_result()
 if section != "Start Crawl" and not result:
