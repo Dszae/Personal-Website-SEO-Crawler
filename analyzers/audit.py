@@ -10,8 +10,9 @@ from crawler.url_normalizer import normalize_url
 
 SEVERITY_SCORE = {"Critical": 100, "High": 75, "Medium": 50, "Low": 25, "Informational": 5}
 
-def _finding(kind, title, severity, category, page, evidence, why, recommendation, confidence="High", confirmed=True):
-    key = f"{kind}:{page.url}:{evidence}"
+def _finding(kind, title, severity, category, page, evidence, why, recommendation, confidence="High", confirmed=True, key=None):
+    # key replaces the evidence in the id when the evidence differs on every scan.
+    key = f"{kind}:{page.url}:{evidence if key is None else key}"
     return Finding(hashlib.sha1(key.encode()).hexdigest()[:16], title, severity, category, page.url, evidence, why, recommendation, confidence, confirmed, score=SEVERITY_SCORE[severity])
 
 def _home_url(target_url: str) -> str:
@@ -134,7 +135,7 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
         if not page.internal_links:
             findings.append(_finding("no-outgoing-links", "No outgoing internal links", "Low", "Links", page, "No internal links were discovered.", "Internal links help users and crawlers navigate the site.", "Add relevant navigation or contextual links where useful.", "Medium", False))
         if page.response_ms > 3000:
-            findings.append(_finding("slow-response", "Slow HTTP response", "Medium", "Performance", page, f"Response time was {page.response_ms} ms.", "Response time is a basic signal, not a full Core Web Vitals or mobile usability measurement.", "Profile server and resource delivery; validate with real-user or Lighthouse measurements.", "High", True))
+            findings.append(_finding("slow-response", "Slow HTTP response", "Medium", "Performance", page, f"Response time was {page.response_ms} ms.", "Response time is a basic signal, not a full Core Web Vitals or mobile usability measurement.", "Profile server and resource delivery; validate with real-user or Lighthouse measurements.", "High", True, key=""))
         if page.word_count < 80 and page.url not in {home_url, urljoin(home_url, "/contact")}:
             findings.append(_finding("thin-content", "Thin-content candidate", "Low", "Content", page, f"Only {page.word_count} visible words remained after boilerplate removal.", "Short utility pages can be valid; this is a review candidate, not an automatic quality judgment.", "Confirm the page serves a distinct user purpose and add useful detail if needed.", "Medium", False))
         if page.in_sitemap and page.sitemap_lastmod:

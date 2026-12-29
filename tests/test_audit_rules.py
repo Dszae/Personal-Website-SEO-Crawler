@@ -56,3 +56,10 @@ def test_a_redirect_is_not_a_duplicate_of_its_target():
     copy = _page("/copy", final_url="https://example.com/copy", **same)
     assert not [t for t in _titles(old, new) if t.startswith("Duplicate")]
     assert _titles(old, new, copy).count("Duplicate title") == 2
+
+
+def test_a_slow_page_keeps_its_finding_id_between_scans():
+    def slow_id(ms):
+        result = CrawlResult("https://example.com/", "", pages=[_page(response_ms=ms)])
+        return [f.stable_id for f in audit(result, {"allowed_domains": ["example.com"]}) if f.title == "Slow HTTP response"]
+    assert slow_id(3100.5) == slow_id(4200.0) != []
