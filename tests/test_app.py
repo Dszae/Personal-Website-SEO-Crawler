@@ -44,3 +44,12 @@ def test_page_explorer_filter_with_no_match_does_not_crash(tmp_path, monkeypatch
     at = _page_explorer(tmp_path, monkeypatch, "no page has this text")
     assert not at.exception
     assert any("No pages match" in info.value for info in at.info)
+
+
+def test_the_settings_page_does_not_show_the_api_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("SEO_CRAWLER_PAGESPEED_API_KEY", "not-a-real-key")
+    at = _app_with_scan(tmp_path, monkeypatch, CrawlResult("https://example.com/", "start"))
+    at.run()
+    at.sidebar.radio[0].set_value("Settings").run()
+    assert not at.exception
+    assert at.json and "not-a-real-key" not in at.json[0].value

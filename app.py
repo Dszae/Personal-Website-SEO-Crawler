@@ -138,5 +138,5 @@ elif section == "Scan History":
                 if comparison["page_changes"]:
                     st.dataframe(pd.DataFrame(comparison["page_changes"]), width="stretch", hide_index=True, alt="Page-level scan changes")
 elif section == "Settings":
-    st.header("Settings"); st.json({k: v for k, v in settings.items() if k not in {"database"}})
+    st.header("Settings"); st.json({k: v for k, v in settings.items() if k not in {"database", "pagespeed_api_key"}})
     st.info("Edit config/settings.yaml or environment variables for persistent defaults. Dashboard crawl settings can be adjusted from Start Crawl.")
