@@ -143,7 +143,7 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
                 tolerance = timedelta(days=1)
                 if header_date and not window_start - tolerance <= header_date <= window_end + tolerance:
                     findings.append(_finding("sitemap-lastmod-mismatch", "Sitemap lastmod differs from HTTP Last-Modified", "Low", "Indexability", page, f"sitemap={page.sitemap_lastmod}, HTTP Last-Modified={page.last_modified}", "Conflicting freshness signals reduce confidence in the published modification date.", "Update the sitemap or response header so the dates reflect the actual content change.", "High", True))
-    for label, groups in (("title", title_groups), ("description", description_groups), ("H1", h1_groups), ("content", hash_groups)):
+    for label, groups in (("title", title_groups), ("description", description_groups), ("H1", h1_groups)):
         for value, group in groups.items():
             if value and len(group) > 1:
                 for page in group:
