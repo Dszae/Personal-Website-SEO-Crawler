@@ -1,4 +1,3 @@
-from crawler.link_extractor import parse_html
 from crawler.security import validate_public_url
 
 

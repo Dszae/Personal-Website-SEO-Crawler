@@ -1,10 +1,8 @@
 import hashlib
-import logging
 import time
 from collections import deque
 from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -18,8 +16,6 @@ from crawler.render import render_page
 from services.external_links import check_external_links
 from services.pagespeed import run_pagespeed
 from services.local_performance import run_local_performance
-
-log = logging.getLogger(__name__)
 
 class CrawlEngine:
     def __init__(self, settings: dict):
@@ -40,7 +36,6 @@ class CrawlEngine:
                 # A streamed response holds its connection until it is closed.
                 response.close()
                 if not location: break
-                from urllib.parse import urljoin
                 current = urljoin(current, location)
                 continue
             return response, chain
