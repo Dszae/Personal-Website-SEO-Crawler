@@ -32,3 +32,13 @@ def test_robots_none_counts_as_noindex():
     assert title in _titles(_page(x_robots_tag="googlebot: none"))
     assert title in _titles(_page(robots="NoIndex, follow"))
     assert title not in _titles(_page(robots="index, max-image-preview:none"))
+
+
+def test_only_failed_targets_are_broken_links():
+    def broken(**target):
+        home = _page(internal_links=[{"url": "https://example.com/x", "anchor": "X"}])
+        return "Broken internal link" in _titles(home, PageRecord(url="https://example.com/x", **target))
+    assert not broken(error="Blocked by robots.txt")
+    assert not broken(status_code=200, error="Response exceeded configured size limit")
+    assert broken(status_code=404, error="HTTP 404")
+    assert broken(error="Connection refused")

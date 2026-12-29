@@ -72,7 +72,7 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
     for source in pages:
         for link in source.internal_links:
             target = page_by_url.get(link["url"])
-            if target and (target.error or (target.status_code and target.status_code >= 400)):
+            if target and (target.status_code >= 400 if target.status_code else target.error not in {"", "Blocked by robots.txt"}):
                 findings.append(_finding("broken-internal-link", "Broken internal link", "High", "Links", source, f"{link['url']} returned {target.status_code or target.error}.", "Broken internal links interrupt navigation and prevent crawlers from reaching the target page.", "Repair the target URL or remove the link.", "High", True))
     title_groups = defaultdict(list); description_groups = defaultdict(list); h1_groups = defaultdict(list); hash_groups = defaultdict(list)
     for page in pages:
