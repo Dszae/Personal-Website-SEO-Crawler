@@ -48,3 +48,11 @@ def test_robots_blocked_urls_do_not_use_up_the_page_limit(crawl):
 def test_a_page_linking_to_itself_has_no_incoming_links(crawl):
     result = crawl({"/": b'<a href="/">Home</a><a href="/a">A</a>', "/a": b'<a href="/a">A</a>'})
     assert {p.url: p.incoming_links for p in result.pages} == {"https://example.com/": 0, "https://example.com/a": 1}
+
+
+def test_the_pagespeed_key_is_not_kept_with_the_scan(crawl, monkeypatch):
+    used = []
+    monkeypatch.setattr("crawler.engine.run_pagespeed", lambda url, key, timeout: used.append(key) or {"status": "ok"})
+    result = crawl({"/": b"<title>Home</title>"}, pagespeed_api_key="not-a-real-key")
+    assert used == ["not-a-real-key"]
+    assert "not-a-real-key" not in str(result.settings)

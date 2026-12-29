@@ -48,7 +48,7 @@ class CrawlEngine:
 
     def crawl(self) -> CrawlResult:
         started = datetime.now(timezone.utc).isoformat()
-        result = CrawlResult(self.settings["target_url"], started, settings=self.settings.copy())
+        result = CrawlResult(self.settings["target_url"], started, settings={k: v for k, v in self.settings.items() if k != "pagespeed_api_key"})
         root = normalize_url(self.settings["target_url"])
         robots, robots_text, robots_error = load_robots(root, self.settings["user_agent"], self.settings["timeout"])
         result.robots_text = robots_text
