@@ -57,6 +57,13 @@ def _jsonld_nodes(data) -> list:
             nodes.append(item)
     return nodes
 
+def _blocks_indexing(value: str) -> bool:
+    value = value.lower()
+    # "none" means "noindex, nofollow"; an X-Robots-Tag may name a bot first ("googlebot: none").
+    return "noindex" in value or any(
+        part.rsplit(":", 1)[-1].strip() == "none" and not part.strip().startswith("max-image-preview")
+        for part in value.split(","))
+
 def audit(result: CrawlResult, settings: dict) -> list[Finding]:
     findings = []
     home_url = _home_url(result.target_url)
@@ -109,7 +116,7 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
         jsonld_blocks = [json.dumps(block.get("data"), sort_keys=True) for block in page.structured_data if block.get("valid", True) and block.get("data") is not None]
         if len(jsonld_blocks) != len(set(jsonld_blocks)):
             findings.append(_finding("duplicate-jsonld", "Duplicate JSON-LD blocks", "Low", "Structured Data", page, f"Found {len(jsonld_blocks) - len(set(jsonld_blocks))} repeated JSON-LD block(s).", "Repeated structured-data blocks can create maintenance and interpretation ambiguity.", "Keep one authoritative block for each entity or intentionally distinct type."))
-        if "noindex" in page.robots.lower() or "noindex" in page.x_robots_tag.lower():
+        if _blocks_indexing(page.robots) or _blocks_indexing(page.x_robots_tag):
             findings.append(_finding("noindex", "Page sends a noindex directive", "Medium", "Indexability", page, f"robots={page.robots!r}, X-Robots-Tag={page.x_robots_tag!r}", "This crawl evidence indicates the page requests exclusion, but does not prove Google index status.", "Confirm this directive is intentional for the page."))
         for image in page.images:
             if image.get("alt") is None:

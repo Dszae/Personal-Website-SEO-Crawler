@@ -24,3 +24,11 @@ def test_jsonld_graph_nodes_are_checked():
 def test_person_is_found_in_a_list_of_types():
     node = {"@context": "https://schema.org", "@type": ["Person", "Patient"]}
     assert "Person JSON-LD is missing a name" in _titles(_page(structured_data=_jsonld(node)))
+
+
+def test_robots_none_counts_as_noindex():
+    title = "Page sends a noindex directive"
+    assert title in _titles(_page(robots="none"))
+    assert title in _titles(_page(x_robots_tag="googlebot: none"))
+    assert title in _titles(_page(robots="NoIndex, follow"))
+    assert title not in _titles(_page(robots="index, max-image-preview:none"))
