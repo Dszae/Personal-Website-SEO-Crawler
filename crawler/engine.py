@@ -124,7 +124,8 @@ class CrawlEngine:
             if self.settings.get("request_delay", 0): time.sleep(float(self.settings["request_delay"]))
         incoming = {}
         for page in result.pages:
-            for link in page.internal_links: incoming[link["url"]] = incoming.get(link["url"], 0) + 1
+            for link in page.internal_links:
+                if link["url"] != page.url: incoming[link["url"]] = incoming.get(link["url"], 0) + 1
         for page in result.pages: page.incoming_links = incoming.get(page.url, 0)
         if self.settings.get("check_external_links", False):
             result.external_links = check_external_links(result.pages, self.settings)

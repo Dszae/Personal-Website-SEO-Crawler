@@ -43,3 +43,8 @@ def test_robots_blocked_urls_do_not_use_up_the_page_limit(crawl):
     site = {"/": b'<a href="/x/1">1</a><a href="/x/2">2</a><a href="/about">About</a>', "/about": b"<title>About</title>"}
     result = crawl(site, robots="User-agent: *\nDisallow: /x/", max_pages=2)
     assert [p.url for p in result.pages if p.fetched] == ["https://example.com/", "https://example.com/about"]
+
+
+def test_a_page_linking_to_itself_has_no_incoming_links(crawl):
+    result = crawl({"/": b'<a href="/">Home</a><a href="/a">A</a>', "/a": b'<a href="/a">A</a>'})
+    assert {p.url: p.incoming_links for p in result.pages} == {"https://example.com/": 0, "https://example.com/a": 1}
