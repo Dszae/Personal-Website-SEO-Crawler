@@ -131,8 +131,6 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
             findings.append(_finding("slow-response", "Slow HTTP response", "Medium", "Performance", page, f"Response time was {page.response_ms} ms.", "Response time is a basic signal, not a full Core Web Vitals or mobile usability measurement.", "Profile server and resource delivery; validate with real-user or Lighthouse measurements.", "High", True))
         if page.word_count < 80 and page.url not in {home_url, urljoin(home_url, "/contact")}:
             findings.append(_finding("thin-content", "Thin-content candidate", "Low", "Content", page, f"Only {page.word_count} visible words remained after boilerplate removal.", "Short utility pages can be valid; this is a review candidate, not an automatic quality judgment.", "Confirm the page serves a distinct user purpose and add useful detail if needed.", "Medium", False))
-        if page.in_sitemap and page.status_code and page.status_code >= 400:
-            findings.append(_finding("sitemap-error", "Sitemap URL returns an error", "High", "Indexability", page, f"Sitemap-listed URL returned HTTP {page.status_code}.", "Sitemaps should identify canonical, reachable URLs.", "Remove or repair the URL in the sitemap."))
         if page.in_sitemap and page.sitemap_lastmod:
             try:
                 window_start, window_end = _lastmod_window(page.sitemap_lastmod)
@@ -158,6 +156,10 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
         if value and len(group) > 1:
             for page in group:
                 findings.append(_finding("duplicate-content", "Duplicate page content", "Medium", "Content", page, f"Exact normalized text hash shared by {len(group)} pages.", "Identical content across URLs can make the preferred URL unclear.", "Consolidate, differentiate, or canonicalize the duplicate pages."))
+    # Error responses are not in `pages`, which holds only pages that were parsed.
+    for page in result.pages:
+        if page.in_sitemap and page.status_code and page.status_code >= 400:
+            findings.append(_finding("sitemap-error", "Sitemap URL returns an error", "High", "Indexability", page, f"Sitemap-listed URL returned HTTP {page.status_code}.", "Sitemaps should identify canonical, reachable URLs.", "Remove or repair the URL in the sitemap."))
     for link in result.external_links:
         if link.get("error") or (link.get("status_code") and link["status_code"] >= 400):
             findings.append(_finding("broken-external-link", "Broken external link", "Low", "Links", _page_for_url(result, link.get("source", "")), f"{link.get('url')} returned {link.get('status_code') or link.get('error')}.", "Broken outbound links can reduce trust and create a poor user experience.", "Update or remove the external link.", "High", True))

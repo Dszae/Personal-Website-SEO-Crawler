@@ -42,3 +42,8 @@ def test_only_failed_targets_are_broken_links():
     assert not broken(status_code=200, error="Response exceeded configured size limit")
     assert broken(status_code=404, error="HTTP 404")
     assert broken(error="Connection refused")
+
+
+def test_a_sitemap_url_with_an_error_is_reported():
+    gone = PageRecord(url="https://example.com/gone", in_sitemap=True, status_code=404, error="HTTP 404")
+    assert "Sitemap URL returns an error" in _titles(_page(), gone)
