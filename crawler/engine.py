@@ -66,7 +66,8 @@ class CrawlEngine:
                     sitemap_by_url[normalized] = entry.get("lastmod", "")
                     if normalized not in seen: queue.append((normalized, 0))
             except ValueError: result.errors.append(f"Invalid sitemap URL: {entry.get('url', '')}")
-        while queue and len(seen) < int(self.settings["max_pages"]):
+        requested = 0
+        while queue and requested < int(self.settings["max_pages"]):
             url, depth = queue.popleft()
             try: url = normalize_url(url)
             except ValueError: continue
@@ -74,6 +75,7 @@ class CrawlEngine:
             if self.settings.get("respect_robots", True) and not robots.can_fetch(self.settings["user_agent"], url):
                 result.pages.append(PageRecord(url=url, requested_url=url, depth=depth, error="Blocked by robots.txt")); seen.add(url); continue
             seen.add(url)
+            requested += 1
             page = PageRecord(url=url, requested_url=url, depth=depth, in_sitemap=url in sitemap_by_url, sitemap_lastmod=sitemap_by_url.get(url, ""))
             started_request = time.perf_counter()
             response = None
