@@ -1,10 +1,17 @@
 import json
 
 from bs4 import BeautifulSoup
-from urllib.parse import urljoin, urldefrag, urlsplit
+from urllib.parse import urljoin, urlsplit
 
 def _host(value: str) -> str:
     return value.lower().rstrip(".")
+
+def _resolve(base_url: str, value: str) -> str:
+    # urljoin raises ValueError on a malformed URL such as "http://[".
+    try:
+        return urljoin(base_url, value)
+    except ValueError:
+        return ""
 
 def _image_source(node) -> str:
     # Lazy-loading markup leaves src empty and keeps the image in data-src or
@@ -22,7 +29,7 @@ def parse_html(html: bytes, base_url: str, expected_host: str) -> dict:
     # The first <base href> sets the base URL for relative links and images.
     base_node = soup.find("base", href=True)
     if base_node:
-        declared_base = urljoin(base_url, base_node["href"].strip())
+        declared_base = _resolve(base_url, base_node["href"].strip())
         if declared_base.startswith(("http://", "https://")): base_url = declared_base
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
     description = ""
@@ -37,7 +44,7 @@ def parse_html(html: bytes, base_url: str, expected_host: str) -> dict:
     internal, external = [], []
     site_host = _host(expected_host)
     for node in soup.find_all("a", href=True):
-        href = urljoin(base_url, urldefrag(node["href"])[0])
+        href = _resolve(base_url, node["href"]).split("#", 1)[0]
         if not href.startswith(("http://", "https://")): continue
         item = {"url": href, "anchor": node.get_text(" ", strip=True)}
         # Compare hostnames, not the raw netloc: a port ("example.com:8443")
@@ -46,7 +53,7 @@ def parse_html(html: bytes, base_url: str, expected_host: str) -> dict:
     images = []
     for node in soup.find_all("img"):
         source = _image_source(node)
-        images.append({"url": urljoin(base_url, source) if source else "", "alt": node.get("alt"), "width": node.get("width"), "height": node.get("height")})
+        images.append({"url": _resolve(base_url, source) if source else "", "alt": node.get("alt"), "width": node.get("width"), "height": node.get("height")})
     social = {}
     for node in soup.find_all("meta"):
         key = node.get("property") or node.get("name")

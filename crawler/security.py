@@ -22,8 +22,5 @@ def validate_public_url(url: str, allowed_domains: set[str] | None = None, requi
         if not ip.is_global:
             raise ValueError(f"Resolved destination {address} is not a public IP")
 
-def validate_redirect(url: str, allowed_domains: set[str]) -> None:
-    validate_public_url(url, allowed_domains)
-
 def validate_public_destination(url: str) -> None:
     validate_public_url(url, require_allowed=False)

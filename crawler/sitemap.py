@@ -1,6 +1,11 @@
+import gzip
+import zlib
 from urllib.parse import urljoin
 from xml.etree import ElementTree
 import requests
+from crawler.security import validate_public_destination
+
+MAX_REDIRECTS = 5
 
 def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
@@ -34,6 +39,15 @@ def discover_sitemap(root_url: str, robots_text: str, timeout: float, user_agent
         _read_sitemap(sitemap_url, timeout, user_agent, seen, entries, errors)
     return entries, errors
 
+def _fetch(url: str, timeout: float, user_agent: str):
+    # Redirects are followed by hand so that every hop is checked.
+    for _ in range(MAX_REDIRECTS + 1):
+        validate_public_destination(url)
+        response = requests.get(url, headers={"User-Agent": user_agent}, timeout=timeout, allow_redirects=False)
+        if not response.is_redirect: return response
+        url = urljoin(url, response.headers["Location"])
+    raise ValueError("too many redirects")
+
 def _read_sitemap(sitemap_url: str, timeout: float, user_agent: str, seen: set[str], entries: list[dict[str, str]], errors: list[str]) -> None:
     # Each sitemap is fetched at most once, so an index that lists itself or
     # two indexes that list each other cannot recurse forever.
@@ -41,10 +55,12 @@ def _read_sitemap(sitemap_url: str, timeout: float, user_agent: str, seen: set[s
         return
     seen.add(sitemap_url)
     try:
-        response = requests.get(sitemap_url, headers={"User-Agent": user_agent}, timeout=timeout)
+        response = _fetch(sitemap_url, timeout, user_agent)
         response.raise_for_status()
-        root = ElementTree.fromstring(response.content)
-    except (requests.RequestException, ElementTree.ParseError) as exc:
+        content = response.content
+        if content.startswith(b"\x1f\x8b"): content = gzip.decompress(content)
+        root = ElementTree.fromstring(content)
+    except (requests.RequestException, ElementTree.ParseError, ValueError, OSError, EOFError, zlib.error) as exc:
         errors.append(f"Sitemap {sitemap_url}: {exc}")
         return
     tag = _local_name(root.tag)

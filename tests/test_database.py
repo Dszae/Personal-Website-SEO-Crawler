@@ -29,3 +29,13 @@ def test_scan_round_trip(tmp_path):
     assert loaded.findings[0].stable_id == "id1"
     db.update_finding_status(scan_id, "id1", "Fixed")
     assert db.load_scan(scan_id).findings[0].status == "Fixed"
+
+def test_connections_are_closed(tmp_path, monkeypatch):
+    import sqlite3
+    import pytest
+    opened, connect = [], sqlite3.connect
+    monkeypatch.setattr("database.db.sqlite3.connect", lambda path: opened.append(connect(path)) or opened[-1])
+    Database(str(tmp_path / "scan.sqlite3")).list_scans()
+    assert len(opened) == 2
+    for conn in opened:
+        with pytest.raises(sqlite3.ProgrammingError): conn.execute("SELECT 1")

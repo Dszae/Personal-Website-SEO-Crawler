@@ -1,10 +1,8 @@
 import hashlib
-import logging
 import time
 from collections import deque
 from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import requests
 
@@ -18,8 +16,6 @@ from crawler.render import render_page
 from services.external_links import check_external_links
 from services.pagespeed import run_pagespeed
 from services.local_performance import run_local_performance
-
-log = logging.getLogger(__name__)
 
 class CrawlEngine:
     def __init__(self, settings: dict):
@@ -40,7 +36,6 @@ class CrawlEngine:
                 # A streamed response holds its connection until it is closed.
                 response.close()
                 if not location: break
-                from urllib.parse import urljoin
                 current = urljoin(current, location)
                 continue
             return response, chain
@@ -48,7 +43,7 @@ class CrawlEngine:
 
     def crawl(self) -> CrawlResult:
         started = datetime.now(timezone.utc).isoformat()
-        result = CrawlResult(self.settings["target_url"], started, settings=self.settings.copy())
+        result = CrawlResult(self.settings["target_url"], started, settings={k: v for k, v in self.settings.items() if k != "pagespeed_api_key"})
         root = normalize_url(self.settings["target_url"])
         robots, robots_text, robots_error = load_robots(root, self.settings["user_agent"], self.settings["timeout"])
         result.robots_text = robots_text
@@ -66,7 +61,8 @@ class CrawlEngine:
                     sitemap_by_url[normalized] = entry.get("lastmod", "")
                     if normalized not in seen: queue.append((normalized, 0))
             except ValueError: result.errors.append(f"Invalid sitemap URL: {entry.get('url', '')}")
-        while queue and len(seen) < int(self.settings["max_pages"]):
+        requested = 0
+        while queue and requested < int(self.settings["max_pages"]):
             url, depth = queue.popleft()
             try: url = normalize_url(url)
             except ValueError: continue
@@ -74,6 +70,7 @@ class CrawlEngine:
             if self.settings.get("respect_robots", True) and not robots.can_fetch(self.settings["user_agent"], url):
                 result.pages.append(PageRecord(url=url, requested_url=url, depth=depth, error="Blocked by robots.txt")); seen.add(url); continue
             seen.add(url)
+            requested += 1
             page = PageRecord(url=url, requested_url=url, depth=depth, in_sitemap=url in sitemap_by_url, sitemap_lastmod=sitemap_by_url.get(url, ""))
             started_request = time.perf_counter()
             response = None
@@ -122,7 +119,8 @@ class CrawlEngine:
             if self.settings.get("request_delay", 0): time.sleep(float(self.settings["request_delay"]))
         incoming = {}
         for page in result.pages:
-            for link in page.internal_links: incoming[link["url"]] = incoming.get(link["url"], 0) + 1
+            for link in page.internal_links:
+                if link["url"] != page.url: incoming[link["url"]] = incoming.get(link["url"], 0) + 1
         for page in result.pages: page.incoming_links = incoming.get(page.url, 0)
         if self.settings.get("check_external_links", False):
             result.external_links = check_external_links(result.pages, self.settings)

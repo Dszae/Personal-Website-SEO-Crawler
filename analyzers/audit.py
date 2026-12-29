@@ -10,8 +10,9 @@ from crawler.url_normalizer import normalize_url
 
 SEVERITY_SCORE = {"Critical": 100, "High": 75, "Medium": 50, "Low": 25, "Informational": 5}
 
-def _finding(kind, title, severity, category, page, evidence, why, recommendation, confidence="High", confirmed=True):
-    key = f"{kind}:{page.url}:{evidence}"
+def _finding(kind, title, severity, category, page, evidence, why, recommendation, confidence="High", confirmed=True, key=None):
+    # key replaces the evidence in the id when the evidence differs on every scan.
+    key = f"{kind}:{page.url}:{evidence if key is None else key}"
     return Finding(hashlib.sha1(key.encode()).hexdigest()[:16], title, severity, category, page.url, evidence, why, recommendation, confidence, confirmed, score=SEVERITY_SCORE[severity])
 
 def _home_url(target_url: str) -> str:
@@ -47,6 +48,23 @@ def _http_date(value: str) -> datetime | None:
     # "-0000" parses as naive; HTTP dates are always UTC (RFC 9110).
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
+def _jsonld_nodes(data) -> list:
+    """The objects in a block, with @graph members inheriting the outer @context."""
+    nodes = []
+    for item in data if isinstance(data, list) else [data]:
+        if isinstance(item, dict) and isinstance(item.get("@graph"), list):
+            nodes.extend({"@context": item.get("@context"), **node} if isinstance(node, dict) else node for node in item["@graph"])
+        else:
+            nodes.append(item)
+    return nodes
+
+def _blocks_indexing(value: str) -> bool:
+    value = value.lower()
+    # "none" means "noindex, nofollow"; an X-Robots-Tag may name a bot first ("googlebot: none").
+    return "noindex" in value or any(
+        part.rsplit(":", 1)[-1].strip() == "none" and not part.strip().startswith("max-image-preview")
+        for part in value.split(","))
+
 def audit(result: CrawlResult, settings: dict) -> list[Finding]:
     findings = []
     home_url = _home_url(result.target_url)
@@ -55,25 +73,31 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
     for source in pages:
         for link in source.internal_links:
             target = page_by_url.get(link["url"])
-            if target and (target.error or (target.status_code and target.status_code >= 400)):
+            if target and (target.status_code >= 400 if target.status_code else target.error not in {"", "Blocked by robots.txt"}):
                 findings.append(_finding("broken-internal-link", "Broken internal link", "High", "Links", source, f"{link['url']} returned {target.status_code or target.error}.", "Broken internal links interrupt navigation and prevent crawlers from reaching the target page.", "Repair the target URL or remove the link.", "High", True))
+    # Several crawled URLs can redirect to one page; count that page once below.
+    page_by_final = {}
+    for page in pages:
+        final = page.final_url or page.url
+        if final not in page_by_final or page.url == final: page_by_final[final] = page
+    distinct = {page.url for page in page_by_final.values()}
     title_groups = defaultdict(list); description_groups = defaultdict(list); h1_groups = defaultdict(list); hash_groups = defaultdict(list)
     for page in pages:
         if not page.title:
             findings.append(_finding("missing-title", "Missing page title", "High", "Technical SEO", page, "No non-empty <title> was found.", "Titles help users and search engines understand page purpose.", "Add a unique, descriptive title for this page."))
         elif len(page.title) < 15 or len(page.title) > 65:
             findings.append(_finding("title-length", "Unusual title length", "Low", "Content", page, f"Title length is {len(page.title)} characters.", "Very short or long titles may communicate page intent less clearly.", "Review the title for clarity and concise page-specific wording.", "Medium", False))
-        title_groups[page.title.strip().lower()].append(page)
+        if page.url in distinct: title_groups[page.title.strip().lower()].append(page)
         if not page.meta_description:
             findings.append(_finding("missing-description", "Missing meta description", "Medium", "Technical SEO", page, "No meta description was found in fetched HTML.", "Search engines may generate their own snippets; a useful description can communicate relevance.", "Add a unique, accurate description for this page."))
         elif len(page.meta_description) < 50 or len(page.meta_description) > 170:
             findings.append(_finding("description-length", "Unusual meta description length", "Low", "Content", page, f"Description length is {len(page.meta_description)} characters.", "Descriptions outside common display ranges may be truncated or underspecified.", "Review the copy for clarity and page-specific relevance.", "Medium", False))
-        description_groups[page.meta_description.strip().lower()].append(page)
+        if page.url in distinct: description_groups[page.meta_description.strip().lower()].append(page)
         if not page.h1:
             findings.append(_finding("missing-h1", "Missing H1 heading", "Medium", "Content", page, "No H1 was found.", "A meaningful primary heading improves document structure and usability.", "Add one descriptive H1 that reflects the page topic."))
         elif len(page.h1) > 1:
             findings.append(_finding("multiple-h1", "Multiple H1 headings", "Low", "Content", page, f"Found {len(page.h1)} H1 elements.", "Multiple H1s are a review recommendation, not automatically a Google penalty.", "Confirm the heading hierarchy is intentional and clear.", "High", True))
-        h1_groups["|".join(x.lower() for x in page.h1)].append(page)
+        if page.url in distinct: h1_groups["|".join(x.lower() for x in page.h1)].append(page)
         if not page.canonical:
             findings.append(_finding("missing-canonical", "Missing canonical URL", "Low", "Indexability", page, "No canonical link element was found.", "Canonical signals can help consolidate duplicate URL variants.", "Add a self-referencing canonical where canonicalization is needed.", "Medium", False))
         else:
@@ -87,20 +111,19 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
             if not block.get("valid", True):
                 findings.append(_finding("invalid-jsonld", "Invalid JSON-LD", "Medium", "Structured Data", page, block.get("error", "JSON-LD could not be parsed."), "Malformed JSON-LD cannot be interpreted by crawlers or structured-data tools.", "Fix the JSON syntax and validate the block with a dedicated structured-data validator."))
                 continue
-            data = block.get("data")
-            objects = data if isinstance(data, list) else [data]
-            for item in objects:
+            for item in _jsonld_nodes(block.get("data")):
                 if not isinstance(item, dict):
                     findings.append(_finding("jsonld-shape", "Unsupported JSON-LD shape", "Low", "Structured Data", page, "A JSON-LD block did not contain an object.", "Structured-data consumers generally expect typed objects.", "Use a typed JSON-LD object or remove the unused block.", "Medium", False))
                     continue
                 if not item.get("@context") or not item.get("@type"):
                     findings.append(_finding("jsonld-required-fields", "JSON-LD is missing context or type", "Low", "Structured Data", page, f"@context={bool(item.get('@context'))}, @type={bool(item.get('@type'))}.", "Context and type are needed to interpret JSON-LD vocabulary.", "Add the appropriate @context and @type, then validate the markup."))
-                if item.get("@type") == "Person" and not item.get("name"):
+                types = item.get("@type")
+                if "Person" in (types if isinstance(types, list) else [types]) and not item.get("name"):
                     findings.append(_finding("person-schema-name", "Person JSON-LD is missing a name", "Medium", "Personal Brand", page, "A Person object has no name field.", "A person entity cannot be clearly identified without a name.", "Add the verified person's name if this markup is factually justified."))
         jsonld_blocks = [json.dumps(block.get("data"), sort_keys=True) for block in page.structured_data if block.get("valid", True) and block.get("data") is not None]
         if len(jsonld_blocks) != len(set(jsonld_blocks)):
             findings.append(_finding("duplicate-jsonld", "Duplicate JSON-LD blocks", "Low", "Structured Data", page, f"Found {len(jsonld_blocks) - len(set(jsonld_blocks))} repeated JSON-LD block(s).", "Repeated structured-data blocks can create maintenance and interpretation ambiguity.", "Keep one authoritative block for each entity or intentionally distinct type."))
-        if "noindex" in page.robots.lower() or "noindex" in page.x_robots_tag.lower():
+        if _blocks_indexing(page.robots) or _blocks_indexing(page.x_robots_tag):
             findings.append(_finding("noindex", "Page sends a noindex directive", "Medium", "Indexability", page, f"robots={page.robots!r}, X-Robots-Tag={page.x_robots_tag!r}", "This crawl evidence indicates the page requests exclusion, but does not prove Google index status.", "Confirm this directive is intentional for the page."))
         for image in page.images:
             if image.get("alt") is None:
@@ -112,11 +135,9 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
         if not page.internal_links:
             findings.append(_finding("no-outgoing-links", "No outgoing internal links", "Low", "Links", page, "No internal links were discovered.", "Internal links help users and crawlers navigate the site.", "Add relevant navigation or contextual links where useful.", "Medium", False))
         if page.response_ms > 3000:
-            findings.append(_finding("slow-response", "Slow HTTP response", "Medium", "Performance", page, f"Response time was {page.response_ms} ms.", "Response time is a basic signal, not a full Core Web Vitals or mobile usability measurement.", "Profile server and resource delivery; validate with real-user or Lighthouse measurements.", "High", True))
+            findings.append(_finding("slow-response", "Slow HTTP response", "Medium", "Performance", page, f"Response time was {page.response_ms} ms.", "Response time is a basic signal, not a full Core Web Vitals or mobile usability measurement.", "Profile server and resource delivery; validate with real-user or Lighthouse measurements.", "High", True, key=""))
         if page.word_count < 80 and page.url not in {home_url, urljoin(home_url, "/contact")}:
             findings.append(_finding("thin-content", "Thin-content candidate", "Low", "Content", page, f"Only {page.word_count} visible words remained after boilerplate removal.", "Short utility pages can be valid; this is a review candidate, not an automatic quality judgment.", "Confirm the page serves a distinct user purpose and add useful detail if needed.", "Medium", False))
-        if page.in_sitemap and page.status_code and page.status_code >= 400:
-            findings.append(_finding("sitemap-error", "Sitemap URL returns an error", "High", "Indexability", page, f"Sitemap-listed URL returned HTTP {page.status_code}.", "Sitemaps should identify canonical, reachable URLs.", "Remove or repair the URL in the sitemap."))
         if page.in_sitemap and page.sitemap_lastmod:
             try:
                 window_start, window_end = _lastmod_window(page.sitemap_lastmod)
@@ -129,19 +150,23 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
                 tolerance = timedelta(days=1)
                 if header_date and not window_start - tolerance <= header_date <= window_end + tolerance:
                     findings.append(_finding("sitemap-lastmod-mismatch", "Sitemap lastmod differs from HTTP Last-Modified", "Low", "Indexability", page, f"sitemap={page.sitemap_lastmod}, HTTP Last-Modified={page.last_modified}", "Conflicting freshness signals reduce confidence in the published modification date.", "Update the sitemap or response header so the dates reflect the actual content change.", "High", True))
-    for label, groups in (("title", title_groups), ("description", description_groups), ("H1", h1_groups), ("content", hash_groups)):
+    for label, groups in (("title", title_groups), ("description", description_groups), ("H1", h1_groups)):
         for value, group in groups.items():
             if value and len(group) > 1:
                 for page in group:
                     severity = "Medium" if label in {"title", "description"} else "Low"
                     findings.append(_finding(f"duplicate-{label}", f"Duplicate {label}", severity, "Content", page, f"Shared with {len(group) - 1} other page(s): {value[:120]}", "Repeated page signals can make page differentiation less clear.", f"Make the {label} unique where the pages serve different purposes.", "High", True))
     for page in pages:
-        if page.text_hash: hash_groups[page.text_hash].append(page)
+        if page.text_hash and page.url in distinct: hash_groups[page.text_hash].append(page)
     # Exact duplicate text groups are evaluated after hashes are collected.
     for value, group in hash_groups.items():
         if value and len(group) > 1:
             for page in group:
                 findings.append(_finding("duplicate-content", "Duplicate page content", "Medium", "Content", page, f"Exact normalized text hash shared by {len(group)} pages.", "Identical content across URLs can make the preferred URL unclear.", "Consolidate, differentiate, or canonicalize the duplicate pages."))
+    # Error responses are not in `pages`, which holds only pages that were parsed.
+    for page in result.pages:
+        if page.in_sitemap and page.status_code and page.status_code >= 400:
+            findings.append(_finding("sitemap-error", "Sitemap URL returns an error", "High", "Indexability", page, f"Sitemap-listed URL returned HTTP {page.status_code}.", "Sitemaps should identify canonical, reachable URLs.", "Remove or repair the URL in the sitemap."))
     for link in result.external_links:
         if link.get("error") or (link.get("status_code") and link["status_code"] >= 400):
             findings.append(_finding("broken-external-link", "Broken external link", "Low", "Links", _page_for_url(result, link.get("source", "")), f"{link.get('url')} returned {link.get('status_code') or link.get('error')}.", "Broken outbound links can reduce trust and create a poor user experience.", "Update or remove the external link.", "High", True))

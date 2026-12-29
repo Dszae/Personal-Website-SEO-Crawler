@@ -52,6 +52,7 @@ if section == "Start Crawl":
             with st.spinner("Crawling public pages and analyzing evidence..."):
                 result = CrawlEngine(run_settings).crawl(); result.findings = audit(result, run_settings); scan_id = db.save_scan(result)
             st.session_state.result = result; st.session_state.scan_id = scan_id; st.success(f"Scan {scan_id} completed with {len(result.pages)} page records and {len(result.findings)} findings.")
+            if result.errors: st.warning("Problems during the crawl:"); st.code("\n".join(result.errors), language=None)
 
 result = current_result()
 if section != "Start Crawl" and not result:
@@ -138,5 +139,5 @@ elif section == "Scan History":
                 if comparison["page_changes"]:
                     st.dataframe(pd.DataFrame(comparison["page_changes"]), width="stretch", hide_index=True, alt="Page-level scan changes")
 elif section == "Settings":
-    st.header("Settings"); st.json({k: v for k, v in settings.items() if k not in {"database"}})
+    st.header("Settings"); st.json({k: v for k, v in settings.items() if k not in {"database", "pagespeed_api_key"}})
     st.info("Edit config/settings.yaml or environment variables for persistent defaults. Dashboard crawl settings can be adjusted from Start Crawl.")
