@@ -74,23 +74,29 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
             target = page_by_url.get(link["url"])
             if target and (target.status_code >= 400 if target.status_code else target.error not in {"", "Blocked by robots.txt"}):
                 findings.append(_finding("broken-internal-link", "Broken internal link", "High", "Links", source, f"{link['url']} returned {target.status_code or target.error}.", "Broken internal links interrupt navigation and prevent crawlers from reaching the target page.", "Repair the target URL or remove the link.", "High", True))
+    # Several crawled URLs can redirect to one page; count that page once below.
+    page_by_final = {}
+    for page in pages:
+        final = page.final_url or page.url
+        if final not in page_by_final or page.url == final: page_by_final[final] = page
+    distinct = {page.url for page in page_by_final.values()}
     title_groups = defaultdict(list); description_groups = defaultdict(list); h1_groups = defaultdict(list); hash_groups = defaultdict(list)
     for page in pages:
         if not page.title:
             findings.append(_finding("missing-title", "Missing page title", "High", "Technical SEO", page, "No non-empty <title> was found.", "Titles help users and search engines understand page purpose.", "Add a unique, descriptive title for this page."))
         elif len(page.title) < 15 or len(page.title) > 65:
             findings.append(_finding("title-length", "Unusual title length", "Low", "Content", page, f"Title length is {len(page.title)} characters.", "Very short or long titles may communicate page intent less clearly.", "Review the title for clarity and concise page-specific wording.", "Medium", False))
-        title_groups[page.title.strip().lower()].append(page)
+        if page.url in distinct: title_groups[page.title.strip().lower()].append(page)
         if not page.meta_description:
             findings.append(_finding("missing-description", "Missing meta description", "Medium", "Technical SEO", page, "No meta description was found in fetched HTML.", "Search engines may generate their own snippets; a useful description can communicate relevance.", "Add a unique, accurate description for this page."))
         elif len(page.meta_description) < 50 or len(page.meta_description) > 170:
             findings.append(_finding("description-length", "Unusual meta description length", "Low", "Content", page, f"Description length is {len(page.meta_description)} characters.", "Descriptions outside common display ranges may be truncated or underspecified.", "Review the copy for clarity and page-specific relevance.", "Medium", False))
-        description_groups[page.meta_description.strip().lower()].append(page)
+        if page.url in distinct: description_groups[page.meta_description.strip().lower()].append(page)
         if not page.h1:
             findings.append(_finding("missing-h1", "Missing H1 heading", "Medium", "Content", page, "No H1 was found.", "A meaningful primary heading improves document structure and usability.", "Add one descriptive H1 that reflects the page topic."))
         elif len(page.h1) > 1:
             findings.append(_finding("multiple-h1", "Multiple H1 headings", "Low", "Content", page, f"Found {len(page.h1)} H1 elements.", "Multiple H1s are a review recommendation, not automatically a Google penalty.", "Confirm the heading hierarchy is intentional and clear.", "High", True))
-        h1_groups["|".join(x.lower() for x in page.h1)].append(page)
+        if page.url in distinct: h1_groups["|".join(x.lower() for x in page.h1)].append(page)
         if not page.canonical:
             findings.append(_finding("missing-canonical", "Missing canonical URL", "Low", "Indexability", page, "No canonical link element was found.", "Canonical signals can help consolidate duplicate URL variants.", "Add a self-referencing canonical where canonicalization is needed.", "Medium", False))
         else:
@@ -150,7 +156,7 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
                     severity = "Medium" if label in {"title", "description"} else "Low"
                     findings.append(_finding(f"duplicate-{label}", f"Duplicate {label}", severity, "Content", page, f"Shared with {len(group) - 1} other page(s): {value[:120]}", "Repeated page signals can make page differentiation less clear.", f"Make the {label} unique where the pages serve different purposes.", "High", True))
     for page in pages:
-        if page.text_hash: hash_groups[page.text_hash].append(page)
+        if page.text_hash and page.url in distinct: hash_groups[page.text_hash].append(page)
     # Exact duplicate text groups are evaluated after hashes are collected.
     for value, group in hash_groups.items():
         if value and len(group) > 1:

@@ -47,3 +47,12 @@ def test_only_failed_targets_are_broken_links():
 def test_a_sitemap_url_with_an_error_is_reported():
     gone = PageRecord(url="https://example.com/gone", in_sitemap=True, status_code=404, error="HTTP 404")
     assert "Sitemap URL returns an error" in _titles(_page(), gone)
+
+
+def test_a_redirect_is_not_a_duplicate_of_its_target():
+    same = {"title": "The new page title", "h1": ["New"], "meta_description": "d", "text_hash": "abc"}
+    new = _page("/new", final_url="https://example.com/new", **same)
+    old = _page("/old", final_url="https://example.com/new", **same)
+    copy = _page("/copy", final_url="https://example.com/copy", **same)
+    assert not [t for t in _titles(old, new) if t.startswith("Duplicate")]
+    assert _titles(old, new, copy).count("Duplicate title") == 2
