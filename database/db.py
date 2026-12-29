@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from crawler.models import CrawlResult, Finding, PageRecord
@@ -18,7 +19,13 @@ class Database:
             columns = {row[1] for row in conn.execute("PRAGMA table_info(scans)")}
             if "pagespeed_json" not in columns: conn.execute("ALTER TABLE scans ADD COLUMN pagespeed_json TEXT DEFAULT '{}'")
             if "external_links_json" not in columns: conn.execute("ALTER TABLE scans ADD COLUMN external_links_json TEXT DEFAULT '[]'")
-    def connect(self): return sqlite3.connect(self.path)
+    @contextmanager
+    def connect(self):
+        conn = sqlite3.connect(self.path)
+        try:
+            with conn: yield conn
+        finally:
+            conn.close()
     def save_scan(self, result: CrawlResult) -> int:
         with self.connect() as conn:
             cur = conn.execute("INSERT INTO scans(target_url, started_at, finished_at, settings_json, robots_text, pagespeed_json, external_links_json) VALUES(?,?,?,?,?,?,?)", (result.target_url, result.started_at, result.finished_at, json.dumps(result.settings), result.robots_text, json.dumps(result.pagespeed), json.dumps(result.external_links)))
