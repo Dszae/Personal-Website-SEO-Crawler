@@ -19,3 +19,8 @@ def test_jsonld_graph_nodes_are_checked():
     titles = _titles(_page(structured_data=_jsonld(graph)))
     assert "JSON-LD is missing context or type" not in titles
     assert "Person JSON-LD is missing a name" in titles
+
+
+def test_person_is_found_in_a_list_of_types():
+    node = {"@context": "https://schema.org", "@type": ["Person", "Patient"]}
+    assert "Person JSON-LD is missing a name" in _titles(_page(structured_data=_jsonld(node)))

@@ -103,7 +103,8 @@ def audit(result: CrawlResult, settings: dict) -> list[Finding]:
                     continue
                 if not item.get("@context") or not item.get("@type"):
                     findings.append(_finding("jsonld-required-fields", "JSON-LD is missing context or type", "Low", "Structured Data", page, f"@context={bool(item.get('@context'))}, @type={bool(item.get('@type'))}.", "Context and type are needed to interpret JSON-LD vocabulary.", "Add the appropriate @context and @type, then validate the markup."))
-                if item.get("@type") == "Person" and not item.get("name"):
+                types = item.get("@type")
+                if "Person" in (types if isinstance(types, list) else [types]) and not item.get("name"):
                     findings.append(_finding("person-schema-name", "Person JSON-LD is missing a name", "Medium", "Personal Brand", page, "A Person object has no name field.", "A person entity cannot be clearly identified without a name.", "Add the verified person's name if this markup is factually justified."))
         jsonld_blocks = [json.dumps(block.get("data"), sort_keys=True) for block in page.structured_data if block.get("valid", True) and block.get("data") is not None]
         if len(jsonld_blocks) != len(set(jsonld_blocks)):
