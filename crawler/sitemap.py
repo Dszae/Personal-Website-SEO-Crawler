@@ -1,3 +1,5 @@
+import gzip
+import zlib
 from urllib.parse import urljoin
 from xml.etree import ElementTree
 import requests
@@ -43,8 +45,10 @@ def _read_sitemap(sitemap_url: str, timeout: float, user_agent: str, seen: set[s
     try:
         response = requests.get(sitemap_url, headers={"User-Agent": user_agent}, timeout=timeout)
         response.raise_for_status()
-        root = ElementTree.fromstring(response.content)
-    except (requests.RequestException, ElementTree.ParseError) as exc:
+        content = response.content
+        if content.startswith(b"\x1f\x8b"): content = gzip.decompress(content)
+        root = ElementTree.fromstring(content)
+    except (requests.RequestException, ElementTree.ParseError, OSError, EOFError, zlib.error) as exc:
         errors.append(f"Sitemap {sitemap_url}: {exc}")
         return
     tag = _local_name(root.tag)

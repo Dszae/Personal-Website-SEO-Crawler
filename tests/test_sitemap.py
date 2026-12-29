@@ -107,3 +107,12 @@ def test_an_empty_sitemap_line_keeps_the_default_location(monkeypatch):
     entries, errors = discover_sitemap("https://example.com/", "Sitemap:\n", 1, "test")
     assert [entry["url"] for entry in entries] == ["https://example.com/"]
     assert fetched == ["https://example.com/sitemap.xml"]
+
+def test_a_gzipped_sitemap_is_read(monkeypatch):
+    import gzip
+    packed = gzip.compress(_urlset("https://example.com/about"))
+    _serve(monkeypatch, {"https://example.com/sitemap.xml.gz": packed, "https://example.com/cut.xml.gz": packed[:20]})
+    robots = "Sitemap: https://example.com/cut.xml.gz\nSitemap: https://example.com/sitemap.xml.gz"
+    entries, errors = discover_sitemap("https://example.com/", robots, 1, "test")
+    assert [entry["url"] for entry in entries] == ["https://example.com/about"]
+    assert len(errors) == 1 and "cut.xml.gz" in errors[0]
